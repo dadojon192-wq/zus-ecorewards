@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ZUS EcoRewards</title>
+<meta name="theme-color" content="#F2F7F1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="EcoRewards">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700;800&display=swap">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#F2F7F1}
+body{font-family:'DM Sans',system-ui,-apple-system,sans-serif;color:#0E2E1F}
+button{font-family:inherit}
+button:focus-visible{outline:3px solid #0F5A30;outline-offset:2px}
+h1,p{margin:0}
+#app{position:relative;max-width:480px;margin:0 auto;height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden;background:#F2F7F1}
+#screen{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;-webkit-overflow-scrolling:touch;padding-top:env(safe-area-inset-top)}
+.pad{flex:1;display:flex;flex-direction:column;gap:18px;padding:32px 20px 28px}
+nav{flex:none;display:flex;align-items:flex-start;justify-content:space-between;padding:8px 8px calc(16px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid #D5E5D9}
+nav button{flex:1;min-height:56px;border:none;background:transparent;display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 0 0;cursor:pointer}
+nav span{font-size:12px;font-weight:700}
+.scanbtn{margin-top:-26px;padding:0!important}
+.scanbtn i{width:60px;height:60px;border-radius:30px;background:#187A42;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 18px rgba(24,122,66,.35);border:4px solid #fff}
+@keyframes zusscan{from{top:20px}to{top:244px}}
+@media (prefers-reduced-motion:reduce){.laser{animation:none!important}}
+#toast{position:absolute;left:20px;right:20px;bottom:110px;background:#0E3B25;color:#fff;border-radius:16px;padding:14px 16px;font-size:15px;font-weight:700;line-height:1.35;box-shadow:0 10px 24px rgba(14,59,37,.35)}
+</style>
+</head>
+<body>
+<div id="app">
+<div id="screen"></div>
+<div id="toast" role="status" hidden></div>
+<nav aria-label="Main" id="nav"></nav>
+</div>
+<script>
+const KEY = 'zus-ecorewards-v1';
+const DEFAULT = {
+  screen: 'home', points: 120, uses: 7, scanned: false, claimed: false, redeemed: {},
+  week: [1, 0, 2, 1, 1, 2, 0],
+  history: [
+    { t: 'Smart Cup refill', s: 'Wednesday', d: 10 },
+    { t: 'Smart Cup refill', s: 'Wednesday', d: 10 },
+    { t: 'Smart Cup refill', s: 'Tuesday', d: 10 },
+    { t: 'Smart Cup refill', s: 'Monday', d: 10 },
+    { t: 'Welcome bonus', s: 'Joined EcoRewards', d: 50 }
+  ]
+};
+let S;
+try { S = Object.assign({}, DEFAULT, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = Object.assign({}, DEFAULT); }
+S.scanned = false; S.claimed = false;
+if (!['home','scan','points','rewards','impact'].includes(S.screen)) S.screen = 'home';
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+
+const I = {
+  leaf: '<path d="M5 19c0-8 5-14 15-14 0 9-5 15-13 15"/><path d="M5 19c3-4 6-7 10-9"/>',
+  cup: '<path d="M6 5h12l-1.5 15a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1L6 5z"/><path d="M5 5h14"/><path d="M9 12h6"/>',
+  gift: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M5 12v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8"/><path d="M12 8c-2 0-4-1-4-3a2 2 0 0 1 4 0c0 2-1 3 0 3zM12 8c2 0 4-1 4-3a2 2 0 0 0-4 0"/>',
+  home: '<path d="M3 11l9-8 9 8"/><path d="M5 9.5V20h14V9.5"/>',
+  scan: '<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M4 12h16"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
+  check: '<path d="M5 12l5 5 9-10"/>',
+  spend: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M5 12v8a1 1 0 0 0 1 1h14"/>'
+};
+const ic = (k, s = 24, sw = 2) => `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${I[k]}</svg>`;
+
+const DEFS = [
+  { id: 'r1', title: 'RM2 off your next drink', desc: 'Applied at checkout in the ZUS app', cost: 50 },
+  { id: 'r2', title: 'Free size upgrade', desc: 'Upsize any drink, one time', cost: 80 },
+  { id: 'r3', title: 'Free drink of your choice', desc: 'Any handcrafted drink, one time', cost: 150 }
+];
+const DAYS = ['Fri', 'Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu'];
+
+function lvl() {
+  const p = S.points;
+  let level = 'Sprout', nextName = 'Sapling', base = 0, next = 100;
+  if (p >= 250) { level = 'Tree'; nextName = ''; next = 0; }
+  else if (p >= 100) { level = 'Sapling'; nextName = 'Tree'; base = 100; next = 250; }
+  const pct = next ? Math.max(4, Math.round(((p - base) / (next - base)) * 100)) : 100;
+  const note = next ? (next - p) + ' points to ' + nextName : 'Top level reached';
+  return { level, pct, note };
+}
+const histRow = (h, icon) => `<div style="display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid #DDE9E0">
+  ${icon ? `<div style="flex:none;width:40px;height:40px;border-radius:14px;background:#DCF0E2;color:#187A42;display:flex;align-items:center;justify-content:center">${ic(h.d > 0 ? 'leaf' : 'spend', 20)}</div>` : ''}
+  <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><span style="font-size:15px;font-weight:700">${h.t}</span><span style="font-size:13px;color:#4A6355">${h.s}</span></div>
+  <span style="font-size:16px;font-weight:800;color:${h.d > 0 ? '#187A42' : '#7A4A00'}">${h.d > 0 ? '+' : '−'}${Math.abs(h.d)}</span></div>`;
+const avail = () => DEFS.filter(d => !S.redeemed[d.id] && S.points >= d.cost).length;
+
+function home() {
+  const L = lvl();
+  return `<div class="pad">
+  <div style="display:flex;align-items:center;gap:10px"><div style="width:36px;height:36px;border-radius:12px;background:#187A42;color:#fff;display:flex;align-items:center;justify-content:center">${ic('leaf', 20)}</div><span style="font-size:16px;font-weight:800;color:#0F5A30">ZUS EcoRewards</span></div>
+  <div style="display:flex;flex-direction:column;gap:6px"><h1 style="font-size:30px;line-height:1.15;font-weight:800">Welcome back</h1><p style="font-size:16px;line-height:1.45;color:#4A6355">Every Smart Cup refill keeps one throwaway cup out of the bin.</p></div>
+  <div style="background:#0E3B25;color:#fff;border-radius:28px;padding:22px;display:flex;flex-direction:column;gap:16px">
+    <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:13px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:#F2C14E">Eco Points</span><span style="font-size:13px;font-weight:700;padding:5px 12px;border-radius:999px;background:#DCF0E2;color:#0E3B25">${L.level}</span></div>
+    <div style="font-size:56px;line-height:1;font-weight:800">${S.points}</div>
+    <div style="display:flex;flex-direction:column;gap:8px"><div style="height:10px;border-radius:999px;background:#245B3F;overflow:hidden"><div style="height:10px;width:${L.pct}%;background:#F2C14E;border-radius:999px"></div></div><span style="font-size:14px;color:#CFE8D8">${L.note}</span></div>
+    <div style="display:flex;gap:10px">
+      <button data-go="scan" style="flex:1;min-height:48px;border:none;border-radius:16px;background:#F2C14E;color:#0E3B25;font-size:16px;font-weight:800;cursor:pointer">Scan Smart Cup</button>
+      <button data-go="rewards" style="flex:1;min-height:48px;border:2px solid #5E9A7A;border-radius:16px;background:transparent;color:#fff;font-size:16px;font-weight:800;cursor:pointer">Rewards</button>
+    </div>
+  </div>
+  <div style="background:#fff;border:1px solid #D5E5D9;border-radius:24px;padding:18px;display:flex;gap:14px;align-items:center">
+    <div style="flex:none;width:56px;height:56px;border-radius:18px;background:#DCF0E2;color:#187A42;display:flex;align-items:center;justify-content:center">${ic('cup', 30, 1.8)}</div>
+    <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px"><span style="font-size:17px;font-weight:800">My ZUS Smart Cup</span><span style="font-size:14px;color:#4A6355;line-height:1.4">Linked · ${S.uses} refills so far</span></div>
+    <span style="flex:none;font-size:12px;font-weight:700;padding:5px 10px;border-radius:999px;background:#DCF0E2;color:#0F5A30">Active</span>
+  </div>
+  <div style="display:flex;gap:12px">
+    <button data-go="rewards" style="flex:1;text-align:left;background:#fff;border:1px solid #D5E5D9;border-radius:22px;padding:16px;cursor:pointer;color:#0E2E1F"><span style="display:block;font-size:13px;font-weight:700;color:#4A6355">Rewards</span><span style="display:block;font-size:34px;font-weight:800;line-height:1.2;color:#187A42">${avail()}</span><span style="display:block;font-size:13px;color:#4A6355">ready to redeem</span></button>
+    <button data-go="impact" style="flex:1;text-align:left;background:#fff;border:1px solid #D5E5D9;border-radius:22px;padding:16px;cursor:pointer;color:#0E2E1F"><span style="display:block;font-size:13px;font-weight:700;color:#4A6355">Eco Impact</span><span style="display:block;font-size:34px;font-weight:800;line-height:1.2;color:#187A42">${S.uses}</span><span style="display:block;font-size:13px;color:#4A6355">cups kept out of the bin</span></button>
+  </div>
+  <div style="display:flex;flex-direction:column">
+    <div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:6px"><span style="font-size:18px;font-weight:800">Recent activity</span><button data-go="points" style="min-height:44px;border:none;background:transparent;color:#187A42;font-size:15px;font-weight:700;cursor:pointer">See all</button></div>
+    ${S.history.slice(0, 3).map(h => histRow(h, true)).join('')}
+  </div></div>`;
+}
+
+const corner = (pos, b) => `<div style="position:absolute;${pos};width:40px;height:40px;${b}"></div>`;
+function scan() {
+  let body;
+  const L = lvl();
+  if (S.claimed) {
+    body = `<div style="background:#fff;color:#0E2E1F;border-radius:28px;padding:26px 22px;display:flex;flex-direction:column;gap:16px;align-items:center;text-align:center">
+      <div style="width:64px;height:64px;border-radius:32px;background:#F2C14E;color:#0E3B25;display:flex;align-items:center;justify-content:center">${ic('check', 32, 2.4)}</div>
+      <div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:22px;font-weight:800">Points added</span><span style="font-size:15px;line-height:1.45;color:#4A6355">New balance: ${S.points} Eco Points · ${L.level}</span></div>
+      <div style="display:flex;flex-direction:column;gap:10px;width:100%">
+        <button data-go="impact" style="width:100%;min-height:52px;border:2px solid #187A42;border-radius:18px;background:transparent;color:#187A42;font-size:16px;font-weight:800;cursor:pointer">View Eco Impact</button>
+        <button data-go="home" style="width:100%;min-height:52px;border:none;border-radius:18px;background:#187A42;color:#fff;font-size:16px;font-weight:800;cursor:pointer">Done</button>
+      </div></div>`;
+  } else if (S.scanned) {
+    body = `<div style="background:#fff;color:#0E2E1F;border-radius:28px;padding:26px 22px;display:flex;flex-direction:column;gap:16px;align-items:center;text-align:center">
+      <div style="width:64px;height:64px;border-radius:32px;background:#187A42;color:#fff;display:flex;align-items:center;justify-content:center">${ic('check', 32, 2.4)}</div>
+      <div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:22px;font-weight:800">Smart Cup verified</span><span style="font-size:15px;line-height:1.45;color:#4A6355">Reusable cup detected. One single-use cup stays out of the bin.</span></div>
+      <div style="font-size:44px;font-weight:800;line-height:1;color:#187A42">+10 <span style="font-size:18px;font-weight:700">Eco Points</span></div>
+      <button id="claim" style="width:100%;min-height:54px;border:none;border-radius:18px;background:#187A42;color:#fff;font-size:17px;font-weight:800;cursor:pointer">Claim 10 points</button></div>`;
+  } else {
+    body = `<div style="display:flex;flex-direction:column;gap:20px;align-items:center">
+      <div style="position:relative;width:268px;height:268px;border-radius:28px;background:#123A27;overflow:hidden">
+        <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#2F7A54">${ic('cup', 120, 1)}</div>
+        ${corner('left:14px;top:14px', 'border-top:4px solid #7EE0A6;border-left:4px solid #7EE0A6;border-top-left-radius:14px')}
+        ${corner('right:14px;top:14px', 'border-top:4px solid #7EE0A6;border-right:4px solid #7EE0A6;border-top-right-radius:14px')}
+        ${corner('left:14px;bottom:14px', 'border-bottom:4px solid #7EE0A6;border-left:4px solid #7EE0A6;border-bottom-left-radius:14px')}
+        ${corner('right:14px;bottom:14px', 'border-bottom:4px solid #7EE0A6;border-right:4px solid #7EE0A6;border-bottom-right-radius:14px')}
+        <div class="laser" style="position:absolute;left:20px;right:20px;top:20px;height:3px;border-radius:2px;background:#7EE0A6;box-shadow:0 0 14px 2px #7EE0A6;animation:zusscan 2.2s ease-in-out infinite alternate"></div>
+      </div>
+      <button id="sim" style="width:100%;min-height:54px;border:none;border-radius:18px;background:#7EE0A6;color:#0B2A1C;font-size:17px;font-weight:800;cursor:pointer">Simulate scan</button>
+      <p style="font-size:13px;line-height:1.45;text-align:center;color:#A9D4B9">Prototype: tap the button to pretend the camera found your cup’s QR code.</p></div>`;
+  }
+  return `<div style="flex:1;background:#0B2A1C;color:#fff;display:flex;flex-direction:column;gap:22px;padding:36px 20px 28px">
+    <div style="display:flex;flex-direction:column;gap:6px"><h1 style="font-size:26px;line-height:1.15;font-weight:800">Scan your Smart Cup</h1><p style="font-size:15px;line-height:1.45;color:#BFE3CC">Line up the QR code on your cup inside the frame.</p></div>${body}</div>`;
+}
+
+function points() {
+  const L = lvl();
+  return `<div class="pad"><h1 style="font-size:30px;line-height:1.15;font-weight:800">Eco Points</h1>
+  <div style="background:#DCF0E2;border-radius:28px;padding:22px;display:flex;flex-direction:column;gap:14px">
+    <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:13px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:#0F5A30">Your balance</span><span style="font-size:13px;font-weight:700;padding:5px 12px;border-radius:999px;background:#fff;color:#0E3B25">${L.level}</span></div>
+    <div style="font-size:56px;line-height:1;font-weight:800;color:#0E3B25">${S.points}</div>
+    <div style="display:flex;flex-direction:column;gap:8px"><div style="height:10px;border-radius:999px;background:#B5D9C2;overflow:hidden"><div style="height:10px;width:${L.pct}%;background:#187A42;border-radius:999px"></div></div><span style="font-size:14px;color:#2C5B42">${L.note}</span></div>
+  </div>
+  <div style="background:#fff;border:1px solid #D5E5D9;border-radius:22px;padding:16px;display:flex;align-items:center;gap:14px">
+    <div style="flex:none;width:48px;height:48px;border-radius:16px;background:#DCF0E2;color:#187A42;display:flex;align-items:center;justify-content:center">${ic('cup', 26, 1.8)}</div>
+    <div style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-size:16px;font-weight:800">Scan your Smart Cup</span><span style="font-size:13px;color:#4A6355">Each scan at the counter earns points</span></div>
+    <span style="font-size:18px;font-weight:800;color:#187A42">+10</span>
+  </div>
+  <div style="display:flex;flex-direction:column"><span style="font-size:18px;font-weight:800;padding-bottom:6px">History</span>${S.history.map(h => histRow(h, false)).join('')}</div></div>`;
+}
+
+function rewards() {
+  const cards = DEFS.map(d => {
+    const done = !!S.redeemed[d.id], ok = !done && S.points >= d.cost;
+    const label = done ? 'Redeemed' : ok ? 'Redeem' : 'Need ' + (d.cost - S.points) + ' more';
+    const bg = done ? '#DCF0E2' : ok ? '#187A42' : '#E4ECE6';
+    const col = done ? '#0F5A30' : ok ? '#fff' : '#3F5649';
+    return `<div style="background:#fff;border:1px solid #D5E5D9;border-radius:22px;padding:16px;display:flex;flex-direction:column;gap:14px">
+      <div style="display:flex;align-items:center;gap:14px"><div style="flex:none;width:52px;height:52px;border-radius:16px;background:#DCF0E2;color:#187A42;display:flex;align-items:center;justify-content:center">${ic('gift', 26, 1.8)}</div>
+      <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px"><span style="font-size:17px;font-weight:800;line-height:1.25">${d.title}</span><span style="font-size:13px;line-height:1.4;color:#4A6355">${d.desc}</span></div></div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span style="font-size:16px;font-weight:800;color:#187A42">${d.cost} Eco Points</span>
+      <button data-redeem="${d.id}" ${ok ? '' : 'disabled'} style="min-height:46px;min-width:120px;padding:0 18px;border:none;border-radius:14px;background:${bg};color:${col};font-size:15px;font-weight:800;cursor:${ok ? 'pointer' : 'default'}">${label}</button></div></div>`;
+  }).join('');
+  return `<div class="pad"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><h1 style="font-size:30px;line-height:1.15;font-weight:800">Rewards</h1><span style="font-size:14px;font-weight:800;padding:8px 14px;border-radius:999px;background:#0E3B25;color:#F2C14E">${S.points} pts</span></div>
+  <p style="font-size:15px;line-height:1.45;color:#4A6355">Turn Eco Points into treats. Scan your Smart Cup to earn more.</p>${cards}</div>`;
+}
+
+function impact() {
+  const bars = S.week.map((n, i) => `<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px"><span style="font-size:13px;font-weight:700">${n}</span><div style="width:100%;max-width:28px;height:${10 + Math.min(n, 4) * 28}px;border-radius:10px;background:${i === 6 ? '#187A42' : '#9CCDB0'}"></div><span style="font-size:12px;color:#4A6355">${DAYS[i]}</span></div>`).join('');
+  const summary = 'Cups kept out of the bin per day: ' + DAYS.map((d, i) => d + ' ' + S.week[i]).join(', ');
+  return `<div class="pad"><h1 style="font-size:30px;line-height:1.15;font-weight:800">Eco Impact</h1>
+  <div style="background:#0E3B25;color:#fff;border-radius:28px;padding:24px 22px;display:flex;flex-direction:column;gap:8px"><span style="font-size:13px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:#F2C14E">Your Smart Cup impact</span><span style="font-size:72px;line-height:1;font-weight:800">${S.uses}</span><span style="font-size:17px;line-height:1.4;color:#E3F2E8">single-use cups kept out of the bin</span><span style="font-size:13px;line-height:1.4;color:#BFE3CC">One Smart Cup scan counts as one single-use cup avoided.</span></div>
+  <div style="background:#fff;border:1px solid #D5E5D9;border-radius:24px;padding:18px;display:flex;flex-direction:column;gap:14px"><span style="font-size:17px;font-weight:800">Last 7 days</span><div role="img" aria-label="${summary}" style="display:flex;align-items:flex-end;justify-content:space-between;gap:8px;height:176px">${bars}</div></div>
+  <div style="background:#DCF0E2;border-radius:24px;padding:18px;display:flex;flex-direction:column;gap:6px"><span style="font-size:13px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:#0F5A30">The goal we share</span><span style="font-size:19px;font-weight:800;line-height:1.3;color:#0E3B25">30% less single-use plastic waste within 12 months</span><span style="font-size:14px;line-height:1.45;color:#2C5B42">Every refill in your Smart Cup moves ZUS and its customers closer to it.</span></div>
+  <button id="reset" style="min-height:44px;border:none;background:transparent;color:#4A6355;font-size:13px;font-weight:700;cursor:pointer;text-decoration:underline">Reset demo data</button></div>`;
+}
+
+const VIEWS = { home, scan, points, rewards, impact };
+function nav() {
+  const t = n => S.screen === n ? '#187A42' : '#4A6355';
+  const b = (n, k, label) => `<button data-go="${n}" aria-label="${label}" style="color:${t(n)}">${ic(k)}<span>${label}</span></button>`;
+  return b('home', 'home', 'Home') + b('points', 'leaf', 'Points') +
+    `<button data-go="scan" aria-label="Scan Smart Cup" class="scanbtn" style="color:${t('scan')}"><i>${ic('scan', 28)}</i><span>Scan</span></button>` +
+    b('rewards', 'gift', 'Rewards') + b('impact', 'globe', 'Impact');
+}
+
+let toastTimer;
+function flash(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 2600);
+}
+function go(name) { S.screen = name; S.scanned = false; S.claimed = false; save(); render(true); }
+function render(top) {
+  const sc = document.getElementById('screen');
+  const y = top ? 0 : sc.scrollTop;
+  sc.innerHTML = VIEWS[S.screen]();
+  sc.scrollTop = y;
+  document.getElementById('nav').innerHTML = nav();
+  sc.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
+  document.getElementById('nav').querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
+  const sim = document.getElementById('sim'); if (sim) sim.onclick = () => { S.scanned = true; render(); };
+  const cl = document.getElementById('claim'); if (cl) cl.onclick = () => {
+    if (!S.scanned || S.claimed) return;
+    S.week = S.week.slice(); S.week[6] += 1;
+    S.claimed = true; S.points += 10; S.uses += 1;
+    S.history = [{ t: 'Smart Cup refill', s: 'Today', d: 10 }].concat(S.history);
+    save(); render();
+  };
+  sc.querySelectorAll('[data-redeem]').forEach(b => b.onclick = () => {
+    const d = DEFS.find(x => x.id === b.dataset.redeem);
+    if (!d || S.redeemed[d.id] || S.points < d.cost) return;
+    S.redeemed = Object.assign({}, S.redeemed, { [d.id]: true });
+    S.points -= d.cost;
+    S.history = [{ t: d.title, s: 'Redeemed today', d: -d.cost }].concat(S.history);
+    save(); render(); flash('Redeemed: ' + d.title);
+  });
+  const rs = document.getElementById('reset'); if (rs) rs.onclick = () => { S = Object.assign({}, DEFAULT); save(); go('home'); };
+}
+render(true);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
